@@ -357,7 +357,7 @@ test('launch flags, daemon MCP, skills, choices and child lifetime', async (t) =
   assert.equal(server.command, process.execPath)
   assert.match(server.args[0], /\/bin\/emx$/)
   assert.deepEqual(server.env, { EMX_DAEMON_SOCKET: daemon.socket, EMX_SESSION: id })
-  assert.deepEqual(attached.capabilities.modes, ['ask', 'edits', 'auto', 'full', 'plan'])
+  assert.deepEqual(attached.capabilities.modes, ['ask', 'edits', 'auto', 'guardian', 'full', 'plan'])
   assert.deepEqual(attached.capabilities.models[0].efforts, ['low', 'high'])
 })
 

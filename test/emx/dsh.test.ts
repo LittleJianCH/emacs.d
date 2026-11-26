@@ -99,7 +99,7 @@ test('initialize passes local launch, settings, parent and MCP; advertises choic
   assert.deepEqual(init.params, { cwd: dir, preset: 'auto', plan: false, mcpServers,
     parent: 'parent', model: 'fake/chat', effort: 'high' })
   assert.equal(session.resumeId(), 'fake-session')
-  assert.deepEqual(attached.capabilities.modes, ['ask', 'edits', 'auto', 'full', 'plan'])
+  assert.deepEqual(attached.capabilities.modes, ['ask', 'edits', 'auto', 'guardian', 'full', 'plan'])
   assert.deepEqual(attached.capabilities.models[0].efforts, ['high'])
   assert.equal(attached.capabilities.commands[0].name, 'status')
   assert.ok(session.blocks.some((b) => b.type === 'notice' && b.notice.kind === 'dsh-version'))

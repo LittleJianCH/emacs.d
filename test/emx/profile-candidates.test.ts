@@ -260,7 +260,14 @@ test('collab/profiles wire includes every profile in config order with candidate
   try {
     await client.request('hello', { client: 'test', version: '' })
     const result = await client.request('collab/profiles', {})
-    assert.deepEqual(Object.keys(result).sort(), ['profiles', 'quotaSkip'])
+    assert.deepEqual(Object.keys(result).sort(), ['profiles', 'quotaSkip', 'reviewer'])
+    assert.deepEqual(result.reviewer, {
+      agent: x.config.reviewer.agent,
+      model: x.config.reviewer.model ?? null,
+      effort: x.config.reviewer.effort ?? null,
+      timeoutMs: x.config.reviewer.timeoutMs,
+      overridden: false,
+    })
     assert.equal(result.quotaSkip, 0.9)
     assert.deepEqual(result.profiles.map((p) => p.name), Object.keys(x.config.profiles))
     assert.equal(result.profiles.find((p) => p.name === 'coder')!.disabled, true)
