@@ -23,6 +23,43 @@
 (require 'agent-collab)
 
 
+(ert-deftest agent-ui-notify-passes-applescript-arguments-verbatim ()
+  "Notification content reaches osascript as two separate arguments."
+  (let ((system-type 'darwin)
+        (message "Line 1 \"quoted\" \\path\nLine 2")
+        (title "Title \"quoted\" \\path\nLine 2")
+        args)
+    (cl-letf (((symbol-function 'frame-focus-state) (lambda (_) nil))
+              ((symbol-function 'call-process)
+               (lambda (&rest call) (setq args call) 0)))
+      (should (agent-ui--method-notify (list :message message :title title)))
+      (should (equal args
+                     (list "osascript" nil 0 nil
+                           "-e" "on run argv"
+                           "-e" (concat "display notification (item 1 of argv)"
+                                        " with title (item 2 of argv)")
+                           "-e" "end run"
+                           "--" message title))))))
+
+(ert-deftest agent-ui-publishes-only-after-configuration-loads ()
+  "Loading unrelated libraries leaves the tools change hook alone."
+  (let* ((root (make-temp-file "agent-ui-load-" t))
+         (my/reload-directory (expand-file-name "config/" root))
+         (outside (expand-file-name "library.el" root))
+         (inside (expand-file-name "module.el" my/reload-directory))
+         (calls 0)
+         (agent-ui-tools-change-functions (list (lambda () (cl-incf calls)))))
+    (unwind-protect
+        (progn
+          (make-directory my/reload-directory)
+          (write-region ";; Unrelated library\n" nil outside nil 'silent)
+          (write-region ";; Config module\n" nil inside nil 'silent)
+          (load outside nil t t)
+          (should (= calls 0))
+          (load inside nil t t)
+          (should (= calls 1)))
+      (delete-directory root t))))
+
 (cl-defmethod agent-session-backend-start ((_ (eql test-echo)) session)
   (agent-session-set-status session 'idle))
 

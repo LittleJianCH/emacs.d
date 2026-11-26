@@ -12,6 +12,15 @@
 (require 'ert)
 (require 'agent-emx)
 
+(ert-deftest agent-emx-default-var-directory-uses-configured-path ()
+  "The standard value consults the runtime directory function."
+  (cl-letf (((symbol-function 'my/var)
+             (lambda (name)
+               (should (equal name ""))
+               "/tmp/emx-custom-var/")))
+    (should (equal (eval (car (get 'agent-emx-var-directory 'standard-value)) t)
+                   "/tmp/emx-custom-var/"))))
+
 (defun agent-emx-test--var-directory (prefix)
   "Make an isolated daemon directory without naming or quota model calls."
   (let ((dir (make-temp-file prefix t)))

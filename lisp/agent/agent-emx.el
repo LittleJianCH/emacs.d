@@ -14,6 +14,7 @@
 (require 'agent-ui)
 (require 'agent-emx-config)
 
+(declare-function my/var "init-base")
 (declare-function agent-emx-remote-connection "agent-emx-remote")
 (declare-function agent-emx-remote-push-config "agent-emx-remote")
 (declare-function agent-emx-remote-usage "agent-emx-remote")
@@ -31,7 +32,7 @@
 (declare-function agent-collab--link-tool "agent-collab")
 
 (defcustom agent-emx-var-directory
-  (if (boundp 'my/var) (symbol-value 'my/var)
+  (if (fboundp 'my/var) (my/var "")
     (expand-file-name "var/" user-emacs-directory))
   "Directory holding the local daemon's runtime state."
   :type 'directory)

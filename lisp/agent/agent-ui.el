@@ -436,14 +436,16 @@ code snippets and so on."
 (agent-ui-defmethod "notify"
     ((message string "Notification text" required)
      (title string "Title, default Agent"))
-  "Notify the user in the echo area; also sends a system notification when Emacs is not
-in the foreground."
+  "Notify the user in the echo area and, when unfocused, via macOS."
   (let ((title (or title "Agent")))
     (message "[%s] %s" title message)
     (when (and (eq system-type 'darwin)
                (not (eq (frame-focus-state (agent-ui--frame)) t)))
-      (call-process "osascript" nil 0 nil "-e"
-                    (format "display notification %S with title %S" message title)))
+      (call-process "osascript" nil 0 nil
+                    "-e" "on run argv"
+                    "-e" "display notification (item 1 of argv) with title (item 2 of argv)"
+                    "-e" "end run"
+                    "--" message title))
     t))
 
 (agent-ui-defmethod "alert"
@@ -571,9 +573,11 @@ The remote emx also offers config_read, implemented outside Emacs."
     (when root (agent-session-ensure-programs root))
     (agent-ui--describe (and root (agent-session-place root)))))
 
-(defun agent-ui--tools-loaded (&rest _)
-  "Publish editor definitions after loading a configuration module."
-  (run-hooks 'agent-ui-tools-change-functions))
+(defun agent-ui--tools-loaded (file)
+  "Publish editor definitions if FILE is a configuration module."
+  (when (and (stringp file) (file-exists-p file)
+             (my/reload--config-file-p (file-truename file)))
+    (run-hooks 'agent-ui-tools-change-functions)))
 
 (add-hook 'after-load-functions #'agent-ui--tools-loaded)
 
