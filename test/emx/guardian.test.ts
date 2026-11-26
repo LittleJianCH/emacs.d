@@ -105,7 +105,7 @@ test('parsePermissionVerdict parses fenced JSON and rejects invalid output', () 
 test('GuardianReviewer reuses warm Pi worker with full then delta turns and fails closed on bad JSON', async (t) => {
   const { dir, script, entries } = await makeFakeReviewer(t, 'pi')
   const config = {
-    agents: { pi: { title: 'Pi', executable: script } },
+    agents: { pi: { title: 'Pi', executable: script, extraArgs: ['--tools', '+grep,+find,+ls'] } },
     reviewer: { agent: 'pi', model: 'opencode-go/deepseek-v4.1-flash', effort: 'low', timeoutMs: 10000 },
   } as unknown as Config
 
@@ -133,6 +133,9 @@ test('GuardianReviewer reuses warm Pi worker with full then delta turns and fail
 
   // Verify only one set_model (warm worker reused) and full -> delta transition.
   const log = await entries()
+  assert.ok(log[0].argv.includes('--no-tools'))
+  assert.ok(!log[0].argv.includes('--tools'))
+  assert.ok(!log[0].argv.includes('+grep,+find,+ls'))
   assert.equal(log.filter((e) => e.msg.type === 'set_model').length, 1)
   const prompts = log.filter((e) => e.msg.type === 'prompt').map((e) => String(e.msg.message))
   assert.equal(prompts.length, 2)
@@ -152,6 +155,42 @@ test('GuardianReviewer reuses warm Pi worker with full then delta turns and fail
   })
   assert.equal(v4.decision, 'ask_user')
   assert.match(v4.reason, /Automatic review failed/)
+})
+
+test('GuardianReviewer sends changed tool output and prepended history once', async (t) => {
+  const { dir, script, entries } = await makeFakeReviewer(t, 'pi')
+  const config = {
+    agents: { pi: { title: 'Pi', executable: script } },
+    reviewer: { agent: 'pi', timeoutMs: 10000 },
+  } as unknown as Config
+  const guardian = new GuardianReviewer(() => config)
+  t.after(() => guardian.closeAll())
+
+  const tool: Block = { id: 't1', type: 'tool', view: { kind: 'read', name: 'read_file', title: 'init.el' }, status: 'running' }
+  const blocks: Block[] = [{ id: 'u1', type: 'user', text: 'Read init.el' }, tool]
+  const session = { id: 's1', root: dir, blocks, environment: async () => ({ ...process.env }) }
+  const review = async () => assert.equal((await guardian.review(session, {})).decision, 'approve')
+
+  await review()
+  tool.status = 'done'
+  tool.output = 'File contents'
+  await review()
+  blocks.unshift({ id: 'u0', type: 'user', text: 'Earlier instruction' })
+  blocks.push({ id: 'a1', type: 'text', kind: 'assistant', text: 'Finished reading', done: true })
+  await review()
+  await review()
+
+  const prompts = (await entries()).filter((e) => e.msg.type === 'prompt').map((e) => {
+    const message: string = e.msg.message
+    return JSON.parse(message.slice(message.indexOf('{\n  "mode"')))
+  })
+  assert.deepEqual(prompts.map((p) => p.mode), ['full', 'delta', 'delta', 'delta'])
+  assert.deepEqual(prompts.map((p) => p.evidence), [
+    [{ source: 'user', text: 'Read init.el' }, { source: 'tool', text: 'read_file(init.el) [running]' }],
+    [{ source: 'tool', text: 'read_file(init.el) [done]\nFile contents' }],
+    [{ source: 'user', text: 'Earlier instruction' }, { source: 'assistant', text: 'Finished reading' }],
+    [],
+  ])
 })
 
 test('GuardianReviewer supports agy ACP worker and Session.ask integrates guardian mode', async (t) => {

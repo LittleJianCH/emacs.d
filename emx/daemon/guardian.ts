@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import type { AgentConfig, Config, ReviewerConfig } from '../config.ts'
+import type { Config, ReviewerConfig } from '../config.ts'
 import { agentBackend } from '../config.ts'
 import { agentExecutable } from './collab.ts'
 import { checkoutRoot } from './paths.ts'
@@ -121,22 +121,28 @@ function compact(value: unknown): unknown {
   return value
 }
 
+function blockEvidence(block: Block): EvidenceRecord | undefined {
+  if (block.type === 'user' && block.text.trim()) {
+    return { source: 'user', text: String(compact(block.text)) }
+  }
+  // Reasoning-blind: thinking blocks are intentionally excluded.
+  if (block.type === 'text' && block.kind === 'assistant' && block.text.trim()) {
+    return { source: 'assistant', text: String(compact(block.text)) }
+  }
+  if (block.type === 'tool') {
+    const summary = `${block.view.name}(${block.view.title || block.view.command || block.view.path || ''}) [${block.status}]`
+    const out = block.output ? `\n${String(compact(block.output)).slice(0, 400)}` : ''
+    return { source: 'tool', text: summary + out }
+  }
+}
+
 /** Extract chronological reasoning-blind evidence from Session.blocks. */
 export function buildEvidence(blocks: readonly Block[], fromIndex = 0): { records: EvidenceRecord[], nextIndex: number } {
   const records: EvidenceRecord[] = []
   const start = Math.max(0, Math.min(fromIndex, blocks.length))
   for (let i = start; i < blocks.length; i++) {
-    const block = blocks[i]
-    if (block.type === 'user' && block.text.trim()) {
-      records.push({ source: 'user', text: String(compact(block.text)) })
-    } else if (block.type === 'text' && block.kind === 'assistant' && block.text.trim()) {
-      // Reasoning-blind: thinking blocks are intentionally excluded.
-      records.push({ source: 'assistant', text: String(compact(block.text)) })
-    } else if (block.type === 'tool') {
-      const summary = `${block.view.name}(${block.view.title || block.view.command || block.view.path || ''}) [${block.status}]`
-      const out = block.output ? `\n${String(compact(block.output)).slice(0, 400)}` : ''
-      records.push({ source: 'tool', text: summary + out })
-    }
+    const record = blockEvidence(blocks[i])
+    if (record) records.push(record)
   }
   return { records, nextIndex: blocks.length }
 }
@@ -147,6 +153,15 @@ export function formatReviewPrompt(
   mode: 'full' | 'delta',
   includeSystem = false,
 ): string {
+  return prepareReviewPrompt(records, request, mode, includeSystem).prompt
+}
+
+function prepareReviewPrompt(
+  records: EvidenceRecord[],
+  request: ReviewRequest,
+  mode: 'full' | 'delta',
+  includeSystem: boolean,
+): { prompt: string, sentCount: number } {
   const trimmed = [...records]
   const payload = (list: EvidenceRecord[]) => JSON.stringify({
     mode,
@@ -155,7 +170,8 @@ export function formatReviewPrompt(
   }, null, 2)
   while (trimmed.length > 1 && payload(trimmed).length > EVIDENCE_BUDGET) trimmed.shift()
   const body = payload(trimmed)
-  return includeSystem ? `${GUARDIAN_SYSTEM_PROMPT}\n\n---\n\n${body}` : body
+  const prompt = includeSystem ? `${GUARDIAN_SYSTEM_PROMPT}\n\n---\n\n${body}` : body
+  return { prompt, sentCount: trimmed.length }
 }
 
 export function parsePermissionVerdict(raw: string): ReviewVerdict {
@@ -204,9 +220,9 @@ function withAbort<T>(promise: Promise<T>, signal: AbortSignal, onAbort: () => v
 }
 
 /** Pi RPC worker: tool-less, no session persistence, no extensions. */
-function spawnPiWorker(exe: string, extraArgs: string[], cwd: string, env: NodeJS.ProcessEnv,
+function spawnPiWorker(exe: string, cwd: string, env: NodeJS.ProcessEnv,
   model?: string | null, effort?: string | null): HarnessWorker {
-  const child = spawn(exe, ['--mode', 'rpc', '--no-session', '--no-tools', '--no-extensions', '--no-skills', ...extraArgs],
+  const child = spawn(exe, ['--mode', 'rpc', '--no-session', '--no-tools', '--no-extensions', '--no-skills'],
     { cwd, env, stdio: 'pipe' })
   child.stdin.on('error', () => {})
   child.stderr.resume()
@@ -279,7 +295,7 @@ function spawnPiWorker(exe: string, extraArgs: string[], cwd: string, env: NodeJ
 }
 
 /** Claude Code stream-json worker: zero tools, no MCP, no session persistence. */
-function spawnClaudeWorker(exe: string, extraArgs: string[], cwd: string, env: NodeJS.ProcessEnv,
+function spawnClaudeWorker(exe: string, cwd: string, env: NodeJS.ProcessEnv,
   model?: string | null, effort?: string | null): HarnessWorker {
   const args = [
     '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
@@ -287,7 +303,6 @@ function spawnClaudeWorker(exe: string, extraArgs: string[], cwd: string, env: N
     '--system-prompt', GUARDIAN_SYSTEM_PROMPT,
     ...(model ? ['--model', model] : []),
     ...(effort ? ['--effort', effort] : []),
-    ...extraArgs,
   ]
   const child = spawn(exe, args, { cwd, env, stdio: 'pipe' })
   child.stdin.on('error', () => {})
@@ -328,9 +343,9 @@ function spawnClaudeWorker(exe: string, extraArgs: string[], cwd: string, env: N
 }
 
 /** Codex app-server worker: ephemeral, read-only, no MCP. */
-function spawnCodexWorker(exe: string, extraArgs: string[], cwd: string, env: NodeJS.ProcessEnv,
+function spawnCodexWorker(exe: string, cwd: string, env: NodeJS.ProcessEnv,
   model?: string | null, effort?: string | null): HarnessWorker {
-  const child = spawn(exe, ['app-server', ...extraArgs], { cwd, env, stdio: 'pipe' })
+  const child = spawn(exe, ['app-server'], { cwd, env, stdio: 'pipe' })
   child.stdin.on('error', () => {})
   child.stderr.resume()
   let next = 0
@@ -402,9 +417,9 @@ function spawnCodexWorker(exe: string, extraArgs: string[], cwd: string, env: No
 }
 
 /** Antigravity ACP worker: plan mode, no MCP. */
-function spawnAgyWorker(exe: string, extraArgs: string[], cwd: string, env: NodeJS.ProcessEnv,
+function spawnAgyWorker(exe: string, cwd: string, env: NodeJS.ProcessEnv,
   model?: string | null, effort?: string | null): HarnessWorker {
-  const child = spawn(exe, ['acp', ...extraArgs], { cwd, env, stdio: 'pipe' })
+  const child = spawn(exe, ['acp'], { cwd, env, stdio: 'pipe' })
   child.stdin.on('error', () => {})
   child.stderr.resume()
   let next = 0
@@ -471,11 +486,11 @@ function spawnAgyWorker(exe: string, extraArgs: string[], cwd: string, env: Node
 }
 
 /** DeepSeek Harness (dsh) worker: read-only, no MCP. */
-function spawnDshWorker(exe: string, extraArgs: string[], cwd: string, env: NodeJS.ProcessEnv,
+function spawnDshWorker(exe: string, cwd: string, env: NodeJS.ProcessEnv,
   model?: string | null, effort?: string | null): HarnessWorker {
   const patch = join(checkoutRoot, 'lisp/agent/backend/dsh/emacs.yml')
   const noSubagents = join(checkoutRoot, 'lisp/agent/backend/dsh/no-subagents.yml')
-  const child = spawn(exe, ['--profile', 'sdk', '--patch', patch, '--patch', noSubagents, ...extraArgs],
+  const child = spawn(exe, ['--profile', 'sdk', '--patch', patch, '--patch', noSubagents],
     { cwd, env, stdio: 'pipe' })
   child.stdin.on('error', () => {})
   child.stderr.resume()
@@ -541,15 +556,14 @@ function spawnDshWorker(exe: string, extraArgs: string[], cwd: string, env: Node
   }
 }
 
-function spawnWorker(kind: string, agentCfg: AgentConfig, reviewer: ReviewerConfig,
+function spawnWorker(kind: string, reviewer: ReviewerConfig,
   cwd: string, env: NodeJS.ProcessEnv, exe: string): HarnessWorker {
-  const extra = agentCfg.extraArgs ?? []
   switch (kind) {
-    case 'pi': return spawnPiWorker(exe, extra, cwd, env, reviewer.model, reviewer.effort)
-    case 'claude': return spawnClaudeWorker(exe, extra, cwd, env, reviewer.model, reviewer.effort)
-    case 'codex': return spawnCodexWorker(exe, extra, cwd, env, reviewer.model, reviewer.effort)
-    case 'agy': return spawnAgyWorker(exe, extra, cwd, env, reviewer.model, reviewer.effort)
-    case 'dsh': return spawnDshWorker(exe, extra, cwd, env, reviewer.model, reviewer.effort)
+    case 'pi': return spawnPiWorker(exe, cwd, env, reviewer.model, reviewer.effort)
+    case 'claude': return spawnClaudeWorker(exe, cwd, env, reviewer.model, reviewer.effort)
+    case 'codex': return spawnCodexWorker(exe, cwd, env, reviewer.model, reviewer.effort)
+    case 'agy': return spawnAgyWorker(exe, cwd, env, reviewer.model, reviewer.effort)
+    case 'dsh': return spawnDshWorker(exe, cwd, env, reviewer.model, reviewer.effort)
     default: throw new Error(`Unsupported reviewer backend: ${kind}`)
   }
 }
@@ -558,7 +572,8 @@ function spawnWorker(kind: string, agentCfg: AgentConfig, reviewer: ReviewerConf
 
 interface SessionSlot {
   key: string
-  nextBlock: number
+  hasFull: boolean
+  sentEvidence: Map<string, string>
   worker: HarnessWorker
   queue: Promise<void>
 }
@@ -619,8 +634,7 @@ export class GuardianReviewer {
     const config = this.#config()
     const reviewer = config.reviewer
     if (!reviewer) return { decision: 'ask_user', reason: 'No unified reviewer configured' }
-    const agentCfg = config.agents[reviewer.agent]
-    if (!agentCfg) return { decision: 'ask_user', reason: `Reviewer agent not configured: ${reviewer.agent}` }
+    if (!config.agents[reviewer.agent]) return { decision: 'ask_user', reason: `Reviewer agent not configured: ${reviewer.agent}` }
 
     const env = await session.environment()
     const exe = agentExecutable(config, reviewer.agent, env)
@@ -632,8 +646,9 @@ export class GuardianReviewer {
       slot?.worker.close()
       slot = {
         key,
-        nextBlock: 0,
-        worker: spawnWorker(kind, agentCfg, reviewer, session.root, env, exe),
+        hasFull: false,
+        sentEvidence: new Map(),
+        worker: spawnWorker(kind, reviewer, session.root, env, exe),
         queue: Promise.resolve(),
       }
       this.#slots.set(session.id, slot)
@@ -659,11 +674,24 @@ export class GuardianReviewer {
       ...(signal ? [signal] : []),
     ])
     try {
-      const isFull = activeSlot.nextBlock === 0
-      const { records, nextIndex } = buildEvidence(session.blocks, activeSlot.nextBlock)
-      const prompt = formatReviewPrompt(records, request, isFull ? 'full' : 'delta', isFull && activeSlot.worker.needsInlineSystem)
+      const isFull = !activeSlot.hasFull
+      const ids: string[] = []
+      const records: EvidenceRecord[] = []
+      for (const block of session.blocks) {
+        const record = blockEvidence(block)
+        if (record && record.text !== activeSlot.sentEvidence.get(block.id)) {
+          ids.push(block.id)
+          records.push(record)
+        }
+      }
+      const { prompt, sentCount } = prepareReviewPrompt(
+        records, request, isFull ? 'full' : 'delta', isFull && activeSlot.worker.needsInlineSystem)
       const raw = await activeSlot.worker.ask(prompt, combined)
-      activeSlot.nextBlock = nextIndex
+      // Use the snapshot from before ask: blocks can change while it runs.
+      for (let i = records.length - sentCount; i < records.length; i++) {
+        activeSlot.sentEvidence.set(ids[i], records[i].text)
+      }
+      activeSlot.hasFull = true
       return parsePermissionVerdict(raw)
     } catch (error) {
       // Drop potentially wedged worker so the next review starts clean.
