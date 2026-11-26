@@ -99,15 +99,16 @@
   (eldoc-box-max-pixel-width 800)
   (eldoc-box-max-pixel-height 600))
 
+(defun my/eglot--format-on-save ()
+  "Format this buffer only while Eglot manages it."
+  (when (and (fboundp 'eglot-managed-p) (eglot-managed-p))
+    (eglot-format-buffer)))
+
 (defun my/eglot-format-on-save ()
   "Format the current buffer with the language server before saving.
 Only takes effect when eglot is connected.  Language modules add this
 to their own mode hooks."
-  (add-hook 'before-save-hook
-            (lambda ()
-              (when (and (fboundp 'eglot-managed-p) (eglot-managed-p))
-                (eglot-format-buffer)))
-            nil t))
+  (add-hook 'before-save-hook #'my/eglot--format-on-save nil t))
 
 (use-package flymake
   :bind (:map flymake-mode-map

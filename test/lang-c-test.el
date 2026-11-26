@@ -104,7 +104,7 @@
           (set-auto-mode)
           (should (featurep 'lang-c))
           (should (eq major-mode 'c-mode))
-          (should (memq #'my/c-format-on-save before-save-hook))
+          (should (memq #'my/eglot--format-on-save before-save-hook))
           (should (eq (key-binding (kbd "C-c b")) 'project-compile)))))))
 
 (ert-deftest lang-c-tree-grammar-selection ()
@@ -288,7 +288,7 @@
           (dotimes (_ 3)
             (my/c-setup)
             (my/environment-applied (current-buffer) 'none))
-          (should (= (cl-count #'my/c-format-on-save before-save-hook) 1))
+          (should (= (cl-count #'my/eglot--format-on-save before-save-hook) 1))
           (run-hooks 'before-save-hook)
           (should (= formats 0))
           (setq managed t)
@@ -417,7 +417,7 @@
               (set-auto-mode)
               (should (eq major-mode mode))
               (should (featurep 'lang-c))
-              (should (memq #'my/c-format-on-save before-save-hook))
+              (should (memq #'my/eglot--format-on-save before-save-hook))
               (should (eq (key-binding (kbd "C-c b")) 'project-compile))
               (should my/c--mode-ready))))))))
 
@@ -441,7 +441,7 @@
         (funcall mode)
         (my/c-setup)
         (should-not my/c--mode-ready)
-        (should-not (memq #'my/c-format-on-save before-save-hook))
+        (should-not (memq #'my/eglot--format-on-save before-save-hook))
         (should-not (eq (key-binding (kbd "C-c b")) 'project-compile))))))
 
 (ert-deftest lang-c-tree-native-keys-preserved ()
@@ -458,7 +458,7 @@
 
 (ert-deftest lang-c-optional-evil-keys ()
   "Evil leader commands work in command states and preserve native keys."
-  (skip-unless (featurep 'evil))
+  (skip-unless (featurep 'init-evil))
   (lang-c-test--without-tools
     (with-temp-buffer
       (my/c++-mode)

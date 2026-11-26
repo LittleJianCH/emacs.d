@@ -15,6 +15,11 @@
 
 (require 'project)
 (require 'treesit)
+(require 'init-env)
+
+(declare-function eglot-ensure "eglot")
+(declare-function eglot-managed-p "eglot")
+(defvar savehist-additional-variables)
 
 (declare-function evil-define-key* "evil-core")
 (declare-function my/rust-evil-keys "lang-rust")
@@ -41,6 +46,9 @@ If the default toolchain is unavailable, change it to
 
 (defvar my/cargo-history '("check" "clippy --all-targets" "test" "build" "run" "fmt")
   "History of cargo subcommands.")
+
+(with-eval-after-load 'savehist
+  (add-to-list 'savehist-additional-variables 'my/cargo-history))
 
 (defun my/cargo-root ()
   "Return the outermost Cargo workspace root.
@@ -84,8 +92,7 @@ reports real syntax errors through eglot anyway."
 
 (use-package rust-ts-mode
   :mode "\\.rs\\'"
-  :hook ((rust-ts-mode . eglot-ensure)
-         (rust-ts-mode . my/eglot-format-on-save)
+  :hook ((rust-ts-mode . my/eglot-format-on-save)
          (rust-ts-mode . my/rust-ts-drop-error-face))
   :bind (:map rust-ts-mode-map
          ("C-c C-c" . my/cargo)
@@ -108,12 +115,24 @@ reports real syntax errors through eglot anyway."
   (with-eval-after-load 'rust-ts-mode
     (my/rust-evil-keys)))
 
+(defun my/rust-environment-ready ()
+  "Start Eglot in Rust buffers once their project environment is ready."
+  (when (and (derived-mode-p 'rust-ts-mode)
+             (my/environment-ready-p))
+    (require 'eglot)
+    (unless (eglot-managed-p)
+      (eglot-ensure))))
+
+(add-hook 'my/environment-ready-hook #'my/rust-environment-ready)
+(add-hook 'after-change-major-mode-hook #'my/rust-environment-ready 90)
+
 (defun my/rust-analyzer-contact (&rest _)
   "Return the latest rust-analyzer command and options.
-Called by eglot each time it connects to rust-analyzer."
+Called by Eglot each time it connects to rust-analyzer."
+  (unless (my/environment-ready-p)
+    (user-error "Rust 项目环境尚未就绪，请等待加载完成或允许项目环境"))
   `(,@my/rust-analyzer-command :initializationOptions ,my/rust-analyzer-options))
 
-(defvar eglot-server-programs)
 (defvar eglot-server-programs)
 (with-eval-after-load 'eglot
   (add-to-list 'eglot-server-programs

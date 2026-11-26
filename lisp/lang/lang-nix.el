@@ -31,7 +31,7 @@
   "Set up indentation, nil and optional nixfmt formatting."
   (require 'eglot)
   (setq-local indent-tabs-mode nil)
-  (when (and (not my/nix-format-configured) (executable-find "nixfmt"))
+  (when (and (not my/nix-format-configured) (executable-find "nixfmt" t))
     ;; Preserve project configuration, including function-valued settings.
     (when (and (listp eglot-workspace-configuration)
                (not (plist-member eglot-workspace-configuration :nil)))
@@ -41,7 +41,7 @@
     (my/eglot-format-on-save)
     (setq-local my/nix-format-configured t))
   (if (and (car my/nil-command)
-           (executable-find (car my/nil-command)))
+           (executable-find (car my/nil-command) t))
       (eglot-ensure)
     (message "未找到 Nix 语言服务器；安装 nil 后可启用补全和诊断")))
 

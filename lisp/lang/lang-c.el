@@ -13,7 +13,7 @@
 
 (declare-function eglot-ensure "eglot")
 (declare-function eglot-managed-p "eglot")
-(declare-function eglot-format-buffer "eglot")
+(declare-function my/eglot-format-on-save "init-dev")
 (declare-function evil-define-key* "evil-core")
 (declare-function my/c-evil-keys "lang-c")
 (defvar eglot-server-programs)
@@ -89,11 +89,6 @@ Eglot calls this at connection time, after its deferred startup hook."
     (user-error "未找到 C/C++ 语言服务器；请安装 clangd 或设置 my/clangd-command"))
   my/clangd-command)
 
-(defun my/c-format-on-save ()
-  "Format this buffer only while Eglot manages it."
-  (when (and (fboundp 'eglot-managed-p) (eglot-managed-p))
-    (eglot-format-buffer)))
-
 (defun my/c--finish-startup ()
   "Allow retries after Eglot has run its deferred connection attempt."
   (remove-hook 'post-command-hook #'my/c--finish-startup t))
@@ -130,7 +125,7 @@ Eglot calls this at connection time, after its deferred startup hook."
       (keymap-local-set "C-c o" #'ff-find-other-file)
       (setq-local my/c--keys-configured t))
     (when (fboundp 'my/c-evil-keys) (my/c-evil-keys))
-    (add-hook 'before-save-hook #'my/c-format-on-save nil t)
+    (my/eglot-format-on-save)
     ;; A project can select a server that was absent from the initial PATH,
     ;; or override the command after mode initialization has already run.
     (add-hook 'hack-local-variables-hook #'my/c--ensure-tools nil t)

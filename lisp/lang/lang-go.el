@@ -17,6 +17,10 @@
 ;;; Code:
 
 (require 'treesit)
+(require 'init-env)
+
+(declare-function eglot-ensure "eglot")
+(defvar savehist-additional-variables)
 
 (declare-function eglot-code-actions "eglot")
 (declare-function eglot-current-server "eglot")
@@ -45,6 +49,9 @@ Per-project settings belong in `eglot-workspace-configuration'."
 
 (defvar my/go-history '("build ./..." "vet ./..." "test ./..." "run ." "mod tidy")
   "History of go subcommands.")
+
+(with-eval-after-load 'savehist
+  (add-to-list 'savehist-additional-variables 'my/go-history))
 
 (defun my/go-module-root ()
   "Return the directory of the nearest go.mod, else `default-directory'."
@@ -85,8 +92,7 @@ Per-project settings belong in `eglot-workspace-configuration'."
   :mode (("\\.go\\'" . go-ts-mode)
          ("/go\\.mod\\'" . go-mod-ts-mode)
          ("/go\\.work\\'" . go-work-ts-mode))
-  :hook (((go-ts-mode go-mod-ts-mode go-work-ts-mode) . eglot-ensure)
-         (go-ts-mode . my/eglot-format-on-save)
+  :hook ((go-ts-mode . my/eglot-format-on-save)
          (go-ts-mode . my/go-setup))
   :bind (:map go-ts-mode-map
          ("C-c C-c" . my/go)
@@ -111,9 +117,22 @@ Per-project settings belong in `eglot-workspace-configuration'."
   (with-eval-after-load 'go-ts-mode
     (my/go-evil-keys)))
 
+(defun my/go-environment-ready ()
+  "Start Eglot in Go buffers once their project environment is ready."
+  (when (and (derived-mode-p 'go-ts-mode 'go-mod-ts-mode 'go-work-ts-mode)
+             (my/environment-ready-p))
+    (require 'eglot)
+    (unless (eglot-managed-p)
+      (eglot-ensure))))
+
+(add-hook 'my/environment-ready-hook #'my/go-environment-ready)
+(add-hook 'after-change-major-mode-hook #'my/go-environment-ready 90)
+
 (defun my/gopls-contact (&rest _)
   "Return the latest gopls command and options.
-Called by eglot each time it connects to gopls."
+Called by Eglot each time it connects to gopls."
+  (unless (my/environment-ready-p)
+    (user-error "Go 项目环境尚未就绪，请等待加载完成或允许项目环境"))
   `(,@my/gopls-command :initializationOptions ,my/gopls-options))
 
 (defvar eglot-server-programs)

@@ -19,7 +19,6 @@
 (declare-function my/haskell-evil-keys "lang-haskell")
 (defvar eglot-server-programs)
 (defvar haskell-mode-map)
-(defvar-local my/haskell-format-configured nil)
 
 (defcustom my/haskell-server-command '("haskell-language-server-wrapper" "--lsp")
   "Command used to start the Haskell language server."
@@ -37,7 +36,7 @@
   "Start HLS only after this buffer's project environment is ready."
   (when (my/environment-ready-p)
     (if (and (car my/haskell-server-command)
-             (executable-find (car my/haskell-server-command)))
+             (executable-find (car my/haskell-server-command) t))
         (eglot-ensure)
       (message "未找到 Haskell 语言服务器；安装 haskell-language-server 后可启用补全和诊断"))))
 
@@ -47,9 +46,7 @@
   (haskell-indentation-mode 1)
   ;; This enables commands without starting a GHCi subprocess.
   (interactive-haskell-mode 1)
-  (unless my/haskell-format-configured
-    (my/eglot-format-on-save)
-    (setq-local my/haskell-format-configured t)))
+  (my/eglot-format-on-save))
 
 (use-package haskell-mode
   :ensure t
