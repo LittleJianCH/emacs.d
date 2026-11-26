@@ -28,23 +28,26 @@ wide as Menlo at 14.")
 (defun my/setup-fonts (&optional frame)
   "Set up the monospace and CJK fonts for FRAME.
 An installed font of `my/aligned-fonts' serves both Latin and CJK text."
-  (with-selected-frame (or frame (selected-frame))
-    (when (display-graphic-p)
-      (let* ((aligned (my/first-font (mapcar #'car my/aligned-fonts)))
-             (mono (or aligned
-                       (my/first-font '("JetBrains Mono" "Roboto Mono" "SF Mono"
-                                        "Iosevka" "Fira Code" "Menlo"))))
-             (cjk (or aligned
-                      (my/first-font '("LXGW WenKai Mono" "PingFang SC"
-                                       "Hiragino Sans GB")))))
-        (when mono
-          (set-face-attribute 'default nil :family mono
-                              :height (alist-get aligned my/aligned-fonts 140 nil #'equal))
-          (set-face-attribute 'fixed-pitch nil :family mono))
-        (when cjk
-          (dolist (charset '(han cjk-misc bopomofo kana))
-            (set-fontset-font t charset (font-spec :family cjk)))))
-      (set-fontset-font t 'emoji (font-spec :family "Apple Color Emoji") nil 'prepend))))
+  (unless (frame-parent (or frame (selected-frame)))
+    (with-selected-frame (or frame (selected-frame))
+      (when (display-graphic-p)
+        (let* ((aligned (my/first-font (mapcar #'car my/aligned-fonts)))
+               (mono (or aligned
+                         (my/first-font '("JetBrains Mono" "Roboto Mono" "SF Mono"
+                                          "Iosevka" "Fira Code" "Menlo"))))
+               (cjk (or aligned
+                        (my/first-font '("LXGW WenKai Mono" "PingFang SC"
+                                         "Hiragino Sans GB")))))
+          (when mono
+            (set-face-attribute 'default nil :family mono
+                                :height (alist-get aligned my/aligned-fonts 140 nil #'equal))
+            (set-face-attribute 'fixed-pitch nil :family mono))
+          (when cjk
+            (dolist (charset '(han cjk-misc bopomofo kana))
+              (set-fontset-font t charset (font-spec :family cjk)))))
+        (when (eq system-type 'darwin)
+          (set-fontset-font t 'emoji (font-spec :family "Apple Color Emoji")
+                            nil 'prepend))))))
 
 (if (daemonp)
     (add-hook 'after-make-frame-functions #'my/setup-fonts)
@@ -195,8 +198,20 @@ top of the first line."
 
 ;;; Interaction details
 
-(when (display-graphic-p)
-  (pixel-scroll-precision-mode 1))
+(defun my/ui--setup-graphic (&optional frame)
+  "Enable precision scrolling once a top-level graphical FRAME is available."
+  (when (and (display-graphic-p frame)
+             (not (frame-parent (or frame (selected-frame)))))
+    (pixel-scroll-precision-mode 1)
+    (remove-hook 'after-make-frame-functions #'my/ui--setup-graphic)))
+
+(defun my/ui--init-graphic ()
+  "Set up graphical interaction now or when the daemon gets a GUI frame."
+  (if (and (daemonp) (not (display-graphic-p)))
+      (add-hook 'after-make-frame-functions #'my/ui--setup-graphic)
+    (my/ui--setup-graphic)))
+
+(my/ui--init-graphic)
 (blink-cursor-mode -1)
 (setq-default cursor-in-non-selected-windows nil)
 

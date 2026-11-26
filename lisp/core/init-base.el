@@ -109,7 +109,13 @@ the public configuration unless `my/site-directory' was set explicitly."
 (column-number-mode 1)
 (savehist-mode 1)
 (save-place-mode 1)
+(require 'recentf)
 (setq recentf-max-saved-items 200)
+(add-to-list 'recentf-exclude #'file-remote-p)
+(dolist (directory (list my/var-dir package-user-dir))
+  (dolist (path (list directory (file-truename directory)))
+    (add-to-list 'recentf-exclude
+                 (concat "\\`" (regexp-quote (file-name-as-directory path))) t)))
 (recentf-mode 1)
 (repeat-mode 1)
 

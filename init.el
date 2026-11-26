@@ -52,7 +52,7 @@ Most load on first visiting one of their files; see `my/lazy-modules'.")
 (require 'init-update)      ; M-x my/update-config: fetch and apply repository steps
 (require 'init-ui)          ; theme, fonts, windows
 (when my/use-evil
-  (require 'init-evil))     ; Vim keys (evil), off by default; M-x my/toggle-evil
+  (require 'init-evil))     ; Vim keys (evil), on by default; M-x my/toggle-evil
 (require 'init-completion)  ; vertico / consult / corfu
 (require 'init-dev)         ; projects, git, eglot, tree-sitter
 (require 'init-remote)      ; remote editing: tramp-rpc

@@ -17,6 +17,19 @@
 (defvar magit-blame-mode)
 (defvar evil-mode)
 
+(ert-deftest init-base-recentf-excludes-runtime-package-and-remote-files ()
+  "Recent files omit both spellings of state paths and all remote paths."
+  (dolist (directory (list my/var-dir package-user-dir))
+    (dolist (path (list directory (file-truename directory)))
+      (should-not (recentf-include-p (expand-file-name "example.el" path)))))
+  (should-not (recentf-include-p "/rpc:dev:/tmp/foo"))
+  (should (recentf-include-p (expand-file-name "init.el" user-emacs-directory))))
+
+(ert-deftest init-completion-file-category-includes-orderless ()
+  "File completion can fall back to Orderless after partial completion."
+  (should (equal (alist-get 'file completion-category-overrides)
+                 '((styles partial-completion orderless)))))
+
 (ert-deftest init-base-site-before-agent-loop ()
   "custom.el selects a private layer that extends the normal agent loop."
   (let* ((directory (make-temp-file "init-site-" t))
